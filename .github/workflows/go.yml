@@ -19,6 +19,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Lets a maintainer re-run CI on any branch when GitHub drops an event.
+  workflow_dispatch:
 
 jobs:
   # Big-endian (s390x) and ppc64le are first-class targets: every package and
