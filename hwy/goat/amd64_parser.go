@@ -766,41 +766,15 @@ func (p *AMD64Parser) generateGoAssembly(t *TranslateUnit, functions []Function,
 			if !param.Pointer && IsX86SIMDType(param.Type) {
 				if xmmRegisterIndex < len(amd64XMMRegisters) {
 					switch {
+					// One whole-vector load by the argument's base name. go vet's
+					// asmdecl rejects MOVQ of the per-element names (v_0, v_8) of
+					// a byte-array argument; vector moves are not size-checked.
 					case X86SIMDTypeSize(param.Type) == 64:
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_0+%d(FP), AX\n", param.Name, offset))
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_8+%d(FP), BX\n", param.Name, offset+8))
-						argsBuilder.WriteString("\tMOVQ AX, X14\n")
-						argsBuilder.WriteString("\tPINSRQ $1, BX, X14\n")
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_16+%d(FP), AX\n", param.Name, offset+16))
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_24+%d(FP), BX\n", param.Name, offset+24))
-						argsBuilder.WriteString("\tMOVQ AX, X15\n")
-						argsBuilder.WriteString("\tPINSRQ $1, BX, X15\n")
-						argsBuilder.WriteString("\tVINSERTF128 $1, X15, Y14, Y14\n")
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_32+%d(FP), AX\n", param.Name, offset+32))
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_40+%d(FP), BX\n", param.Name, offset+40))
-						argsBuilder.WriteString("\tMOVQ AX, X15\n")
-						argsBuilder.WriteString("\tPINSRQ $1, BX, X15\n")
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_48+%d(FP), AX\n", param.Name, offset+48))
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_56+%d(FP), BX\n", param.Name, offset+56))
-						argsBuilder.WriteString("\tMOVQ AX, X13\n")
-						argsBuilder.WriteString("\tPINSRQ $1, BX, X13\n")
-						argsBuilder.WriteString("\tVINSERTF128 $1, X13, Y15, Y15\n")
-						argsBuilder.WriteString(fmt.Sprintf("\tVINSERTF64X4 $1, Y15, Z14, %s\n", amd64ZMMRegisters[xmmRegisterIndex]))
+						argsBuilder.WriteString(fmt.Sprintf("\tVMOVDQU64 %s+%d(FP), %s\n", param.Name, offset, amd64ZMMRegisters[xmmRegisterIndex]))
 					case X86SIMDTypeSize(param.Type) == 32:
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_0+%d(FP), AX\n", param.Name, offset))
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_8+%d(FP), BX\n", param.Name, offset+8))
-						argsBuilder.WriteString("\tMOVQ AX, X14\n")
-						argsBuilder.WriteString("\tPINSRQ $1, BX, X14\n")
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_16+%d(FP), AX\n", param.Name, offset+16))
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_24+%d(FP), BX\n", param.Name, offset+24))
-						argsBuilder.WriteString("\tMOVQ AX, X15\n")
-						argsBuilder.WriteString("\tPINSRQ $1, BX, X15\n")
-						argsBuilder.WriteString(fmt.Sprintf("\tVINSERTF128 $1, X15, Y14, %s\n", amd64YMMRegisters[xmmRegisterIndex]))
+						argsBuilder.WriteString(fmt.Sprintf("\tVMOVDQU %s+%d(FP), %s\n", param.Name, offset, amd64YMMRegisters[xmmRegisterIndex]))
 					default:
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_0+%d(FP), AX\n", param.Name, offset))
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ %s_8+%d(FP), BX\n", param.Name, offset+8))
-						argsBuilder.WriteString(fmt.Sprintf("\tMOVQ AX, %s\n", amd64XMMRegisters[xmmRegisterIndex]))
-						argsBuilder.WriteString(fmt.Sprintf("\tPINSRQ $1, BX, %s\n", amd64XMMRegisters[xmmRegisterIndex]))
+						argsBuilder.WriteString(fmt.Sprintf("\tVMOVDQU %s+%d(FP), %s\n", param.Name, offset, amd64XMMRegisters[xmmRegisterIndex]))
 					}
 					xmmRegisterIndex++
 				} else {
@@ -958,45 +932,13 @@ func (p *AMD64Parser) generateGoAssembly(t *TranslateUnit, functions []Function,
 						if IsX86SIMDType(function.Type) {
 							resultOffset := offset
 							switch X86SIMDTypeSize(function.Type) {
+							// Whole-vector stores by the result's base name (see the loads).
 							case 64:
-								builder.WriteString("\tVEXTRACTF64X4 $0, Z0, Y14\n")
-								builder.WriteString("\tVEXTRACTF64X4 $1, Z0, Y15\n")
-								builder.WriteString("\tVEXTRACTF128 $0, Y14, X14\n")
-								builder.WriteString("\tMOVQ X14, AX\n")
-								builder.WriteString("\tPEXTRQ $1, X14, BX\n")
-								builder.WriteString(fmt.Sprintf("\tMOVQ AX, result_0+%d(FP)\n", resultOffset))
-								builder.WriteString(fmt.Sprintf("\tMOVQ BX, result_8+%d(FP)\n", resultOffset+8))
-								builder.WriteString("\tVEXTRACTF128 $1, Y14, X14\n")
-								builder.WriteString("\tMOVQ X14, AX\n")
-								builder.WriteString("\tPEXTRQ $1, X14, BX\n")
-								builder.WriteString(fmt.Sprintf("\tMOVQ AX, result_16+%d(FP)\n", resultOffset+16))
-								builder.WriteString(fmt.Sprintf("\tMOVQ BX, result_24+%d(FP)\n", resultOffset+24))
-								builder.WriteString("\tVEXTRACTF128 $0, Y15, X15\n")
-								builder.WriteString("\tMOVQ X15, AX\n")
-								builder.WriteString("\tPEXTRQ $1, X15, BX\n")
-								builder.WriteString(fmt.Sprintf("\tMOVQ AX, result_32+%d(FP)\n", resultOffset+32))
-								builder.WriteString(fmt.Sprintf("\tMOVQ BX, result_40+%d(FP)\n", resultOffset+40))
-								builder.WriteString("\tVEXTRACTF128 $1, Y15, X15\n")
-								builder.WriteString("\tMOVQ X15, AX\n")
-								builder.WriteString("\tPEXTRQ $1, X15, BX\n")
-								builder.WriteString(fmt.Sprintf("\tMOVQ AX, result_48+%d(FP)\n", resultOffset+48))
-								builder.WriteString(fmt.Sprintf("\tMOVQ BX, result_56+%d(FP)\n", resultOffset+56))
+								builder.WriteString(fmt.Sprintf("\tVMOVDQU64 Z0, result+%d(FP)\n", resultOffset))
 							case 32:
-								builder.WriteString("\tVEXTRACTF128 $0, Y0, X14\n")
-								builder.WriteString("\tMOVQ X14, AX\n")
-								builder.WriteString("\tPEXTRQ $1, X14, BX\n")
-								builder.WriteString(fmt.Sprintf("\tMOVQ AX, result_0+%d(FP)\n", resultOffset))
-								builder.WriteString(fmt.Sprintf("\tMOVQ BX, result_8+%d(FP)\n", resultOffset+8))
-								builder.WriteString("\tVEXTRACTF128 $1, Y0, X14\n")
-								builder.WriteString("\tMOVQ X14, AX\n")
-								builder.WriteString("\tPEXTRQ $1, X14, BX\n")
-								builder.WriteString(fmt.Sprintf("\tMOVQ AX, result_16+%d(FP)\n", resultOffset+16))
-								builder.WriteString(fmt.Sprintf("\tMOVQ BX, result_24+%d(FP)\n", resultOffset+24))
+								builder.WriteString(fmt.Sprintf("\tVMOVDQU Y0, result+%d(FP)\n", resultOffset))
 							case 16:
-								builder.WriteString("\tMOVQ X0, AX\n")
-								builder.WriteString("\tPEXTRQ $1, X0, BX\n")
-								builder.WriteString(fmt.Sprintf("\tMOVQ AX, result_0+%d(FP)\n", resultOffset))
-								builder.WriteString(fmt.Sprintf("\tMOVQ BX, result_8+%d(FP)\n", resultOffset+8))
+								builder.WriteString(fmt.Sprintf("\tVMOVDQU X0, result+%d(FP)\n", resultOffset))
 							}
 						} else {
 							return fmt.Errorf("unsupported return type: %v", function.Type)
