@@ -42,6 +42,40 @@ choco install llvm mingw
 
 Cross compile is not supported, so you need to run GoAT on the same architecture as the target architecture.
 
+## Reproducible output (pinned LLVM and `GOAT_OBJDUMP`)
+
+GoAT's output depends on the clang that compiles the C and on the objdump that
+annotates the disassembly (GNU objdump and llvm-objdump write different
+comments). To make the checked-in generated files (`examples/*/asm/*.s` and
+`*.gen.go`) identical on every machine, CI regenerates them with one pinned
+toolchain and fails if `git diff` is not empty:
+
+- clang and llvm-objdump from LLVM **22.1.1** (the official
+  `LLVM-22.1.1-Linux-X64` / `LLVM-22.1.1-Linux-ARM64` release tarballs, with
+  their SHA-256 checked; see the "Install pinned LLVM" step of
+  `.github/workflows/go.yml`).
+- `GOAT_OBJDUMP=llvm-objdump`: when set, GoAT runs only that program to
+  disassemble (no fallback to another objdump) and records its name and
+  version in the generated header (`objdump llvm-objdump 22.1.1`).
+- The `source:` line of the header is relative to the module root, so no
+  absolute path of the generating machine appears in the output.
+
+To regenerate the examples locally, put the pinned LLVM first on `PATH` and run
+the generators with the variable set:
+
+```bash
+export PATH="$HOME/llvm-22.1.1/bin:$PATH"   # unpacked LLVM 22.1.1 release
+clang --version                              # must report 22.1.1
+export GOAT_OBJDUMP=llvm-objdump
+go build -o bin/hwygen ./cmd/hwygen && export PATH="$PWD/bin:$PATH"
+(cd examples/softmax && go generate ./...)
+(cd examples/gelu && go generate ./...)
+git diff --exit-code -- examples             # empty when nothing changed
+```
+
+A different clang or objdump produces a different (but valid) file; commit only
+output generated with the pinned versions.
+
 ## Installation
 
 ```bash
