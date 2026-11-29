@@ -148,9 +148,42 @@ jobs:
           go generate ./hwy/contrib/...
           go build ./hwy/contrib/...
 
-      - name: Generate examples
+      # GoAT output depends on the clang that compiled the C and on the
+      # objdump that annotated it (instruction scheduling, register
+      # allocation, comments). The examples are generated with one pinned
+      # LLVM release, whose checksum is verified, so the committed files can
+      # be reproduced on any machine that installs the same release.
+      - name: Cache pinned LLVM
+        id: llvm-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm-22.1.1
+          key: llvm-22.1.1-${{ runner.arch }}-v1
+
+      - name: Install pinned LLVM 22.1.1 (clang, llvm-objdump)
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
         run: |
-          export PATH=$PWD/bin:$PATH
+          if [ "$(uname -m)" = "x86_64" ]; then
+            asset=LLVM-22.1.1-Linux-X64
+            sha=efc4d945744f951df00ec72c5b31da5d5a2eaf1d53cc7c9d0644f93f0f9e817d
+          else
+            asset=LLVM-22.1.1-Linux-ARM64
+            sha=a807a16a4dd9a288b6ad3d507df4eae47dfdfbccab118170ebd216b85370a065
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/$asset.tar.xz" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.1/$asset.tar.xz"
+          echo "$sha  $RUNNER_TEMP/$asset.tar.xz" | sha256sum -c -
+          mkdir -p ~/llvm-22.1.1
+          tar -xf "$RUNNER_TEMP/$asset.tar.xz" -C ~/llvm-22.1.1 --strip-components=1 \
+            "$asset/bin/clang" "$asset/bin/clang-22" "$asset/bin/llvm-objdump" "$asset/lib/clang"
+          rm "$RUNNER_TEMP/$asset.tar.xz"
+
+      - name: Generate examples
+        env:
+          GOAT_OBJDUMP: llvm-objdump
+        run: |
+          export PATH=$HOME/llvm-22.1.1/bin:$PWD/bin:$PATH
+          clang --version
           cd examples/softmax && go generate ./...
           cd ../gelu && go generate ./...
 
