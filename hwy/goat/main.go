@@ -72,7 +72,7 @@ func NewTranslateUnit(source string, outputDir string, target string, targetOS s
 		Object:       noExtSourcePath + ".o",
 		GoAssembly:   filepath.Join(outputDir, noExtSourceBase+".s"),
 		Go:           filepath.Join(outputDir, noExtSourceBase+".go"),
-		Package:      filepath.Base(outputDir),
+		Package:      packageName(filepath.Base(outputDir)),
 		Options:      options,
 		IncludePaths: includePaths,
 		Sysroot:      sysroot,
@@ -80,6 +80,24 @@ func NewTranslateUnit(source string, outputDir string, target string, targetOS s
 		TargetOS:     targetOS,
 		parser:       parser,
 	}, nil
+}
+
+// packageName turns an output directory name into a valid Go package name:
+// every character that cannot appear in an identifier becomes '_', and a
+// name that would start with a digit gets a leading '_'. A directory called
+// "crossout-rv64" otherwise yields "package crossout-rv64", which does not
+// compile.
+func packageName(dir string) string {
+	name := []rune(dir)
+	for i, r := range name {
+		if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			name[i] = '_'
+		}
+	}
+	if len(name) == 0 || strings.IndexFunc(string(name), unicode.IsDigit) == 0 {
+		return "_" + string(name)
+	}
+	return string(name)
 }
 
 // parseSource parse C source file and extract functions declarations.
