@@ -72,7 +72,7 @@ func NewTranslateUnit(source string, outputDir string, target string, targetOS s
 		Object:       noExtSourcePath + ".o",
 		GoAssembly:   filepath.Join(outputDir, noExtSourceBase+".s"),
 		Go:           filepath.Join(outputDir, noExtSourceBase+".go"),
-		Package:      filepath.Base(outputDir),
+		Package:      packageName(filepath.Base(outputDir)),
 		Options:      options,
 		IncludePaths: includePaths,
 		Sysroot:      sysroot,
@@ -80,6 +80,24 @@ func NewTranslateUnit(source string, outputDir string, target string, targetOS s
 		TargetOS:     targetOS,
 		parser:       parser,
 	}, nil
+}
+
+// packageName turns an output directory name into a valid Go package name:
+// every character that cannot appear in an identifier becomes '_', and a
+// name that would start with a digit gets a leading '_'. A directory called
+// "crossout-rv64" otherwise yields "package crossout-rv64", which does not
+// compile.
+func packageName(dir string) string {
+	name := []rune(dir)
+	for i, r := range name {
+		if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			name[i] = '_'
+		}
+	}
+	if len(name) == 0 || strings.IndexFunc(string(name), unicode.IsDigit) == 0 {
+		return "_" + string(name)
+	}
+	return string(name)
 }
 
 // parseSource parse C source file and extract functions declarations.
@@ -588,8 +606,34 @@ func (t *TranslateUnit) writeHeader(builder *strings.Builder) {
 		builder.WriteString(option)
 	}
 	builder.WriteRune('\n')
-	builder.WriteString(fmt.Sprintf("// source: %v\n", t.Source))
+	builder.WriteString(fmt.Sprintf("// source: %v\n", headerSourcePath(t.Source)))
 	builder.WriteRune('\n')
+}
+
+// headerSourcePath returns the path recorded in the generated-file header.
+// An absolute path names the machine that ran the generator, so the output
+// would differ from one checkout to the next. It is rewritten relative to the
+// root of the enclosing Go module (the directory holding go.mod), with
+// forward slashes; when no go.mod encloses it, only the file name is kept.
+// A path that is already relative is kept as given.
+func headerSourcePath(source string) string {
+	if !filepath.IsAbs(source) {
+		return filepath.ToSlash(source)
+	}
+	for dir := filepath.Dir(source); ; {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			if rel, err := filepath.Rel(dir, source); err == nil {
+				return filepath.ToSlash(rel)
+			}
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return filepath.Base(source)
 }
 
 // runCommand runs a command and extract its output.
@@ -607,7 +651,14 @@ func runCommand(name string, arg ...string) (string, error) {
 
 // runObjdump runs objdump with the given arguments, falling back to
 // llvm-objdump if the system objdump fails (e.g. can't read Mach-O on Linux).
+//
+// Setting GOAT_OBJDUMP to a program name forces that program (for example
+// llvm-objdump) on every host, so the disassembly annotations, and therefore
+// the generated files, do not depend on which objdump the machine ships.
 func runObjdump(args ...string) (string, error) {
+	if forced := os.Getenv("GOAT_OBJDUMP"); forced != "" {
+		return runCommand(forced, args...)
+	}
 	dump, err := runCommand("objdump", args...)
 	if err != nil {
 		if _, lookErr := exec.LookPath("llvm-objdump"); lookErr == nil {
@@ -618,6 +669,9 @@ func runObjdump(args ...string) (string, error) {
 }
 
 func fetchObjdumpVersion() string {
+	if forced := os.Getenv("GOAT_OBJDUMP"); forced != "" {
+		return forced + " " + fetchVersion(forced)
+	}
 	v := fetchVersion("objdump")
 	if _, err := exec.LookPath("llvm-objdump"); err == nil {
 		v += " (llvm-objdump " + fetchVersion("llvm-objdump") + ")"
@@ -631,13 +685,24 @@ func fetchVersion(command string) string {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	version = strings.Split(version, "\n")[0]
-	idx := strings.IndexFunc(version, unicode.IsDigit)
-	if idx < 0 {
+	version, ok := versionFromOutput(version)
+	if !ok {
 		_, _ = fmt.Fprintln(os.Stderr, "failed to fetch version")
 		os.Exit(1)
 	}
-	return version[idx:]
+	return version
+}
+
+// versionFromOutput returns the text of the first line of a --version output
+// that holds a digit, starting at that digit. The upstream llvm-objdump opens
+// with "LLVM (http://llvm.org/):" and names the version on the next line.
+func versionFromOutput(output string) (string, bool) {
+	for _, line := range strings.Split(output, "\n") {
+		if idx := strings.IndexFunc(line, unicode.IsDigit); idx >= 0 {
+			return line[idx:], true
+		}
+	}
+	return "", false
 }
 
 func hasPointer(functions []Function) bool {
