@@ -667,13 +667,24 @@ func fetchVersion(command string) string {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	version = strings.Split(version, "\n")[0]
-	idx := strings.IndexFunc(version, unicode.IsDigit)
-	if idx < 0 {
+	version, ok := versionFromOutput(version)
+	if !ok {
 		_, _ = fmt.Fprintln(os.Stderr, "failed to fetch version")
 		os.Exit(1)
 	}
-	return version[idx:]
+	return version
+}
+
+// versionFromOutput returns the text of the first line of a --version output
+// that holds a digit, starting at that digit. The upstream llvm-objdump opens
+// with "LLVM (http://llvm.org/):" and names the version on the next line.
+func versionFromOutput(output string) (string, bool) {
+	for _, line := range strings.Split(output, "\n") {
+		if idx := strings.IndexFunc(line, unicode.IsDigit); idx >= 0 {
+			return line[idx:], true
+		}
+	}
+	return "", false
 }
 
 func hasPointer(functions []Function) bool {

@@ -70,6 +70,24 @@ func TestForcedObjdumpRunsThatProgram(t *testing.T) {
 	}
 }
 
+func TestVersionFromOutput(t *testing.T) {
+	cases := []struct {
+		name, in, want string
+		ok             bool
+	}{
+		{"clang", "clang version 22.1.1 (https://x)\nTarget: y\n", "22.1.1 (https://x)", true},
+		{"upstream llvm-objdump", "LLVM (http://llvm.org/):\n  LLVM version 22.1.1\n  Optimized build.\n", "22.1.1", true},
+		{"no digit", "LLVM (http://llvm.org/):\n", "", false},
+		{"empty", "", "", false},
+	}
+	for _, c := range cases {
+		got, ok := versionFromOutput(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s: versionFromOutput = %q, %v; want %q, %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+}
+
 func TestForcedObjdumpVersionIsInTheHeader(t *testing.T) {
 	fakeObjdump(t)
 	if got := fetchObjdumpVersion(); got != "fakeobjdump 9.9" {
